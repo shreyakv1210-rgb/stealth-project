@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SYS.TASK // TERMINAL</title>
+  <style>
+    :root {
+      --bg: #0a0e0a;
+      --green: #00ff41;
+      --dim-green: #008f11;
+      --glow: rgba(0, 255, 65, 0.25);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--green);
+      font-family: "Courier New", Courier, monospace;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 2rem 1rem;
+      text-shadow: 0 0 5px var(--glow);
+    }
+
+    /* Subtle CRT scanline effect */
+    body::before {
+      content: " ";
+      display: block;
+      position: fixed;
+      top: 0; left: 0; bottom: 0; right: 0;
+      background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%);
+      background-size: 100% 4px;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .terminal {
+      width: 100%;
+      max-width: 720px;
+      border: 1px solid var(--dim-green);
+      padding: 1.5rem;
+      box-shadow: 0 0 20px rgba(0, 255, 65, 0.08);
+      position: relative;
+      z-index: 1;
+    }
+
+    .header {
+      border-bottom: 1px dashed var(--dim-green);
+      padding-bottom: 1rem;
+      margin-bottom: 1.5rem;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      color: var(--dim-green);
+      margin-bottom: 0.75rem;
+    }
+
+    .progress-container {
+      font-weight: bold;
+      letter-spacing: 1px;
+    }
+
+    .input-line {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+      border-bottom: 1px solid var(--dim-green);
+      padding-bottom: 0.5rem;
+    }
+
+    .prompt {
+      font-weight: bold;
+      white-space: nowrap;
+    }
+
+    input[type="text"] {
+      background: transparent;
+      border: none;
+      color: var(--green);
+      font-family: inherit;
+      font-size: 1rem;
+      width: 100%;
+      outline: none;
+      text-shadow: 0 0 5px var(--glow);
+    }
+
+    input[type="text"]::placeholder {
+      color: var(--dim-green);
+    }
+
+    .task-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .task-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.5rem;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .task-item:hover {
+      border-color: var(--dim-green);
+      background: rgba(0, 255, 65, 0.04);
+    }
+
+    .task-left {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      word-break: break-word;
+    }
+
+    .task-item.done .task-text {
+      text-decoration: line-through;
+      color: var(--dim-green);
+    }
+
+    .del-btn {
+      background: transparent;
+      border: 1px solid var(--dim-green);
+      color: var(--dim-green);
+      font-family: inherit;
+      font-size: 0.8rem;
+      padding: 0.2rem 0.5rem;
+      cursor: pointer;
+    }
+
+    .del-btn:hover {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .footer-hint {
+      margin-top: 2rem;
+      font-size: 0.8rem;
+      color: var(--dim-green);
+    }
+  </style>
+</head>
+<body>
+  <div class="terminal">
+    <div class="header">
+      <div class="status-bar">
+        <span>SYS.OS v4.2 // TASK_DAEMON</span>
+        <span id="clock">00:00:00</span>
+      </div>
+      <div class="progress-container" id="progress">PROGRESS: [░░░░░░░░░░] 0%</div>
+    </div>
+
+    <div class="input-line">
+      <span class="prompt">root@planner:~$</span>
+      <input type="text" id="taskInput" placeholder="Enter new directive and press ENTER..." autocomplete="off" />
+    </div>
+
+    <ul class="task-list" id="taskList"></ul>
+
+    <div class="footer-hint">
+      [CLICK] Toggle status &nbsp;|&nbsp; [RM] Purge entry &nbsp;|&nbsp; Auto-saved to local memory
+    </div>
+  </div>
+
+  <script>
+    const taskInput = document.getElementById("taskInput");
+    const taskList = document.getElementById("taskList");
+    const progressEl = document.getElementById("progress");
+    const clockEl = document.getElementById("clock");
+
+    let tasks = JSON.parse(localStorage.getItem("hacker_tasks")) || [
+      { text: "Initialize GitHub Pages deployment", done: true },
+      { text: "Audit system logs and look very busy", done: false },
+      { text: "Coffee protocol execution", done: false }
+    ];
+
+    function updateClock() {
+      const now = new Date();
+      clockEl.textContent = now.toTimeString().split(" ")[0];
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    function saveAndRender() {
+      localStorage.setItem("hacker_tasks", JSON.stringify(tasks));
+      render();
+    }
+
+    function updateProgress() {
+      const total = tasks.length;
+      const completed = tasks.filter(t => t.done).length;
+      const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
+      const filledBlocks = Math.round(pct / 10);
+      const bar = "█".repeat(filledBlocks) + "░".repeat(10 - filledBlocks);
+      progressEl.textContent = `PROGRESS: [${bar}] ${pct}% (${completed}/${total})`;
+    }
+
+    function render() {
+      taskList.innerHTML = "";
+      tasks.forEach((task, index) => {
+        const li = document.createElement("li");
+        li.className = `task-item ${task.done ? "done" : ""}`;
+
+        const left = document.createElement("div");
+        left.className = "task-left";
+        left.innerHTML = `<span>${task.done ? "[OK]" : "[  ]"}</span><span class="task-text">${escapeHTML(task.text)}</span>`;
+        left.onclick = () => {
+          tasks[index].done = !tasks[index].done;
+          saveAndRender();
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.className = "del-btn";
+        delBtn.textContent = "RM";
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          tasks.splice(index, 1);
+          saveAndRender();
+        };
+
+        li.appendChild(left);
+        li.appendChild(delBtn);
+        taskList.appendChild(li);
+      });
+      updateProgress();
+    }
+
+    function escapeHTML(str) {
+      const div = document.createElement("div");
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    taskInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && taskInput.value.trim() !== "") {
+        tasks.push({ text: taskInput.value.trim(), done: false });
+        taskInput.value = "";
+        saveAndRender();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
